@@ -14,6 +14,7 @@ def destroy_blind_watermark(
     percent: float,
     seed: int | None = None,
     include_s1: bool = True,
+    progress=None,
 ) -> np.ndarray:
     if percent <= 0:
         raise ValueError("扰动百分比必须大于 0")
@@ -38,6 +39,13 @@ def destroy_blind_watermark(
 
     password_candidates = _password_candidates(seed)
     out_channels = []
+    ca_shape = [(i + 1) // 2 for i in img_shape]
+    block_rows = ca_shape[0] // BLOCK_SHAPE[0]
+    block_cols = ca_shape[1] // BLOCK_SHAPE[1]
+    total_blocks = max(1, block_rows * block_cols * 3)
+    processed_blocks = 0
+    if progress:
+        progress(0, total_blocks, "频域扰乱准备")
 
     for channel in range(3):
         ca, details = pywt.dwt2(yuv[:, :, channel], "haar")
@@ -47,7 +55,12 @@ def destroy_blind_watermark(
             include_s1=include_s1,
             password_candidates=password_candidates,
             cv2=cv2,
+            progress=progress,
+            progress_offset=processed_blocks,
+            progress_total=total_blocks,
+            progress_label=f"频域扰乱 channel {channel + 1}/3",
         )
+        processed_blocks += block_rows * block_cols
         out_channels.append(pywt.idwt2((ca_attacked, details), "haar"))
 
     attacked_yuv = np.stack(out_channels, axis=2)[: img_shape[0], : img_shape[1]]
@@ -67,6 +80,10 @@ def _attack_ca(
     include_s1: bool,
     password_candidates: tuple[int, ...],
     cv2,
+    progress=None,
+    progress_offset: int = 0,
+    progress_total: int = 1,
+    progress_label: str | None = None,
 ) -> np.ndarray:
     ca_out = ca.copy().astype(np.float32)
     block_rows = ca.shape[0] // BLOCK_SHAPE[0]
@@ -90,6 +107,8 @@ def _attack_ca(
             attacked = _attack_block(attacked, identity, ratio * 0.5, False, cv2)
             ca_out[y : y + BLOCK_SHAPE[0], x : x + BLOCK_SHAPE[1]] = attacked
             index += 1
+            if progress and (index % 256 == 0 or index == block_num):
+                progress(progress_offset + index, progress_total, progress_label)
 
     return ca_out
 

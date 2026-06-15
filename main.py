@@ -9,6 +9,7 @@ from blind_watermark_destroy import destroy_blind_watermark
 from image_io import is_color_image, read_image, write_image
 from low_contrast_spatial_destroy import destroy_low_contrast_spatial_watermark, percent_to_quant_step
 from pixel_destroy import destroy_by_pixel_delta, percent_to_delta
+from progress import ProgressBar
 
 
 def default_image_path() -> Path:
@@ -118,13 +119,18 @@ def main() -> None:
         raise ValueError("输出路径不能覆盖原图")
 
     image = read_image(input_path)
+    progress_bar = ProgressBar(1, "准备处理")
+
+    def update_progress(current: int, total: int, label: str | None = None) -> None:
+        progress_bar.total = max(1, int(total))
+        progress_bar.update(current, label)
 
     percent = args.percent
     if mode == "pixel":
         if percent is None and args.strength is None:
             percent = ask_percent(default=1.0)
         max_delta = args.strength if args.strength is not None else percent_to_delta(percent)
-        result = destroy_by_pixel_delta(image, max_delta, args.seed)
+        result = destroy_by_pixel_delta(image, max_delta, args.seed, progress=update_progress)
         detail = f"最大单通道扰动：{max_delta}/255"
     elif mode == "frequency":
         if not is_color_image(image):
@@ -137,6 +143,7 @@ def main() -> None:
             percent=percent,
             seed=args.seed,
             include_s1=include_s1,
+            progress=update_progress,
         )
         detail = f"频域扰乱：{percent:g}%，处理 s[1]={include_s1}，password_img候选={args.seed if args.seed is not None else 1}"
     elif mode == "low_contrast":
@@ -146,13 +153,18 @@ def main() -> None:
             image=image,
             percent=percent,
             seed=args.seed,
+            progress=update_progress,
         )
         detail = f"低对比度空间域水印：{percent:g}%，色阶归并步长：{percent_to_quant_step(percent)}/255"
     else:
         raise ValueError("未知模式")
 
+    progress_bar.finish("处理完成")
+    write_bar = ProgressBar(2, "写出图片")
+    write_bar.update(1, "写出图片")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     write_image(output_path, result)
+    write_bar.finish("写出完成")
     changed_pixels = int(np.count_nonzero(np.any(result != image, axis=2)))
     total_pixels = image.shape[0] * image.shape[1]
 

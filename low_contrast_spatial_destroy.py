@@ -9,6 +9,7 @@ def destroy_low_contrast_spatial_watermark(
     image: np.ndarray,
     percent: float,
     seed: int | None = None,
+    progress=None,
 ) -> np.ndarray:
     if percent <= 0:
         raise ValueError("扰动百分比必须大于 0")
@@ -22,9 +23,17 @@ def destroy_low_contrast_spatial_watermark(
     target_channels = 1 if image.shape[2] == 1 else 3
     target = output[:, :, :target_channels]
 
+    if progress:
+        progress(0, 3, "色阶归并")
     quantized = _quantize_channels(target, step, seed)
+    if progress:
+        progress(1, 3, "平坦区域检测")
     repaired = _repair_flat_regions(target, quantized, step, ratio, cv2)
+    if progress:
+        progress(2, 3, "写入处理结果")
     output[:, :, :target_channels] = repaired
+    if progress:
+        progress(3, 3, "低对比度空间域水印")
     return output
 
 
